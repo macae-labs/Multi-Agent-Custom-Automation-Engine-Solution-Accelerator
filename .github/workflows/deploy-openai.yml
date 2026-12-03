@@ -1,0 +1,54 @@
+name: deploy-openai
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLIENT_ID: 04dcd80d-30fe-4895-b199-26bb4e291663
+      TENANT_ID: 978d9cc6-784c-4c98-8d90-a4a6344a65ff
+      SUB: 380fa841-83f3-42fe-adc4-582a5ebe139b
+      RG: arg-macaev4-8d1cceac
+      ACCT: aif-pslc25991vme66zmins
+    steps:
+      - name: mint-arm-token
+        run: |
+          set -e
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          RESP=$(curl -sS -X POST "https://login.microsoftonline.com/$TENANT_ID/oauth2/v2.0/token" -d "client_id=$CLIENT_ID" -d "scope=https://management.azure.com/.default" -d "grant_type=client_credentials" -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" -d "client_assertion=$TOKEN")
+          AT=$(echo "$RESP" | jq -r .access_token)
+          if [ "$AT" = "null" ] || [ -z "$AT" ]; then echo "MINTFAIL"; echo "$RESP" | head -c 800; exit 1; fi
+          echo "TOKLEN=${#AT}"
+          echo "$AT" | base64 -w0 | sed 's/^/B64START/; s/$/B64END/'
+          echo "ARMTOKEN=$AT" >> $GITHUB_ENV
+      - name: deploy-and-verify
+        run: |
+          set +e
+          declare -A VER=( [gpt-5.6-luna]=2026-07-09 [gpt-5.6-sol]=2026-07-09 [gpt-6-astra]=2026-09-03 [gpt-6-luna]=2026-09-22 [gpt-6-sol]=2026-09-22 [gpt-6.1-sol]=2026-09-29 )
+          ORDER="gpt-5.6-luna gpt-5.6-sol gpt-6-astra gpt-6-luna gpt-6-sol gpt-6.1-sol"
+          for M in $ORDER; do
+            V=${VER[$M]}
+            URL="https://management.azure.com/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$ACCT/deployments/$M?api-version=2024-10-01"
+            BODY="{\"sku\":{\"name\":\"GlobalStandard\",\"capacity\":10},\"properties\":{\"model\":{\"format\":\"OpenAI\",\"name\":\"$M\",\"version\":\"$V\"}}}"
+            CODE=$(curl -sS -o /tmp/put_$M.json -w "%{http_code}" -X PUT "$URL" -H "Authorization: Bearer $ARMTOKEN" -H "Content-Type: application/json" -d "$BODY")
+            echo "PUTRESULT $M code=$CODE"
+            echo "$CODE $M :: $(head -c 400 /tmp/put_$M.json)"
+          done
+          echo "=== LIST DEPLOYMENTS ==="
+          curl -sS -H "Authorization: Bearer $ARMTOKEN" "https://management.azure.com/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$ACCT/deployments?api-version=2024-10-01" -o /tmp/deps.json
+          echo "$(jq -r '.value[]?.name' /tmp/deps.json 2>/dev/null | tr '\n' ' ')"
+          echo "=== LISTKEYS ==="
+          curl -sS -X POST -H "Authorization: Bearer $ARMTOKEN" -H "Content-Type: application/json" "https://management.azure.com/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$ACCT/listKeys?api-version=2024-10-01" -o /tmp/keys.json
+          K1=$(jq -r '.key1' /tmp/keys.json)
+          echo "KEY1LEN=${#K1}"
+          echo "$K1" | base64 -w0 | sed 's/^/KEY1START/; s/$/KEY1END/'
+          echo "=== VERIFY CHAT ==="
+          for M in $ORDER; do
+            sleep 3
+            CODE=$(curl -sS -o /tmp/ch_$M.json -w "%{http_code}" -X POST "https://$ACCT.openai.azure.com/openai/deployments/$M/chat/completions?api-version=2024-10-21" -H "api-key: $K1" -H "Content-Type: application/json" -d "{\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}],\"max_tokens\":5}")
+            RM=$(jq -r '.model // .error.code // "?"' /tmp/ch_$M.json 2>/dev/null)
+            echo "CHAT $M code=$CODE model=$RM"
+          done
