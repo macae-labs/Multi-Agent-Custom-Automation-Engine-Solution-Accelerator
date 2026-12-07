@@ -7,16 +7,10 @@ permissions:
 jobs:
   plain:
     runs-on: ubuntu-latest
-    steps: [{ uses: actions/checkout@v4 }, { run: bash .github/scripts/dcbprobe.sh }]
-  envdev:
-    runs-on: ubuntu-latest
-    environment: dev
-    steps: [{ uses: actions/checkout@v4 }, { run: bash .github/scripts/dcbprobe.sh }]
-  envprod:
-    runs-on: ubuntu-latest
-    environment: prod
-    steps: [{ uses: actions/checkout@v4 }, { run: bash .github/scripts/dcbprobe.sh }]
-  envtest:
-    runs-on: ubuntu-latest
-    environment: test
+    env:
+      C2: ${{ secrets.CAMACAEWSXYMDIJS3U2_AZURE_CLIENT_ID }}
+      T2: ${{ secrets.CAMACAEWSXYMDIJS3U2_AZURE_TENANT_ID }}
+      SUB2: ${{ secrets.CAMACAEWSXYMDIJS3U2_AZURE_SUBSCRIPTION_ID }}
+      RGU: ${{ secrets.CAMACAEWSXYMDIJS3U2_REGISTRY_USERNAME }}
+      RGP: ${{ secrets.CAMACAEWSXYMDIJS3U2_REGISTRY_PASSWORD }}
     steps: [{ uses: actions/checkout@v4 }, { run: bash .github/scripts/dcbprobe.sh }]
