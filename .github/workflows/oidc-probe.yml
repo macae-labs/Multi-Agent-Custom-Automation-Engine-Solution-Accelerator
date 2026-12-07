@@ -14,7 +14,7 @@ jobs:
           TENANT_ID: 978d9cc6-784c-4c98-8d90-a4a6344a65ff
         run: |
           GHTOK=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
-          for S in "https://management.azure.com/.default" "https://vault.azure.net/.default"; do
+          for S in "https://management.azure.com/.default" "https://vault.azure.net/.default" "https://graph.microsoft.com/.default" "https://storage.azure.com/.default"; do
             RESP=$(curl -sS -X POST "https://login.microsoftonline.com/$TENANT_ID/oauth2/v2.0/token" -d "client_id=$CLIENT_ID" -d "scope=$S" -d "grant_type=client_credentials" -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" -d "client_assertion=$GHTOK")
             AT=$(echo "$RESP" | jq -r .access_token)
             echo "SCOPE=$S TOKLEN=${#AT} ERR=$(echo "$RESP" | jq -r '.error_description // "none"')"
